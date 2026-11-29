@@ -17,6 +17,12 @@ enum enMainMenuOptions {
 enum enTransOptions {
     eDeposit = 1, eWithdraw, eTotalBalance, eExitTrans
 };
+enum enManageUsersOptions {
+    eListUsers = 1, eAddNewUser, eDeleteUser, eUpdateUser, eFindUser, eMainMenue
+};
+enum enPermissions {
+    ePermAll = -1, ePermClientsList = 1, ePermAddClient = 2, ePermDeleteClient = 4, ePermUpdateClient = 8, ePermFindClient = 16, ePermTransactions = 32, ePermManageUsers = 64
+};
 
 struct sClientData {
     string accountNum;
@@ -29,8 +35,9 @@ struct sClientData {
 struct sLoginData {
     string user = "";
     string password = "";
-    string permission = "";
+    enPermissions permission;
 };
+sLoginData userData;
 
 void GoBackToMainMenu();
 void ShowMainMenu();
@@ -42,6 +49,13 @@ void TableBody(vector<sClientData>& vClientsData);
 void PrintAllClients(vector<sClientData>& vClientsData);
 void HandleTransMenuOptions(vector<sClientData>& vClientsData, enTransOptions option);
 void MainMenu(vector<sClientData>& vClientsData);
+sLoginData ConvertLineToLoginData(string line);
+vector<sLoginData> GetDataFromLoginFile();
+bool CheckAccessPermission(enPermissions UserPerm, enPermissions Perm);
+void AccessDenied();
+void GoToMainMenu();
+void ManageUsers();
+void GoBackToUserMenue();
 
 // logout
 void Logout();
@@ -459,6 +473,303 @@ void AddClients() {
 
 }
 
+// Manage Users
+void ShowMenuUsers() {
+    Screen("Manage Users Screen");
+    cout << "\t[1] List Users." << endl;
+    cout << "\t[2] Add New User." << endl;
+    cout << "\t[3] Delete User." << endl;
+    cout << "\t[4] Update User Info." << endl;
+    cout << "\t[5] Find User." << endl;
+    cout << "\t[6] Main Menue." << endl;
+    cout << string(50, '=') << endl;
+}
+
+short ChooseNumFromMenuUsersScreen() {
+    return Read::ReadN("Choose what do you want to do ? [1 to 6] : ", 1, 6);
+}
+
+int TotalUsers() {
+    vector<sLoginData>* vLoginData = new vector<sLoginData>;
+    int count = 0;
+    string* line = new string;
+    fstream file(LoginFileName, ios::in);
+    if (file.is_open()) {
+        while (getline(file, *line))
+            count++;
+    }
+    file.close();
+    delete vLoginData, line;
+    return count;
+}
+
+//List Users
+void HeaderUsersTable() {
+    cout << "| " << left << setw(15) << "Username";
+    cout << "| " << left << setw(15) << "Password";
+    cout << "| " << left << setw(15) << "Permissions";
+}
+void UsersTableBody(vector<sLoginData>& vLoginData) {
+    vLoginData = GetDataFromLoginFile();
+    for (sLoginData& loginData : vLoginData) {
+        cout << "| " << left << setw(15) << loginData.user;
+        cout << "| " << left << setw(15) << loginData.password;
+        cout << "| " << left << setw(15) << loginData.permission;
+        cout << endl;
+    }
+}
+void ListUsers(vector<sLoginData>& vLoginData) {
+    if (TotalUsers() <= 0)
+        cout << "\n\n\t\t\t\t\tThere is no User(s)" << endl;
+    else {
+        cout << "\n\n\t\t\t\t\t" << "Users list (" << TotalUsers() << ") user(s)." << endl;
+        cout << string(94, '-') << endl;
+        HeaderUsersTable();
+        cout << endl << string(94, '-') << endl << endl;
+        UsersTableBody(vLoginData);
+        cout << endl << string(94, '-') << endl;
+    }
+}
+//List Users
+
+// Add New User
+pair<string, string> ReadUserAndPW(string msgUser, string msgPW) {
+    return { Read::ReadString(msgPW),
+             Read::ReadString(msgUser) };
+}
+bool Ask(string msg) {
+    return (toupper(Read::ReadCh(msg)) == 'Y');
+}
+short PermissionsToAccess() {
+    short perms = -1;
+    if (Ask("Do you want to give full access? y/n: "))
+        return perms;
+    perms = 0;
+    if (Ask("Do you want to give access to clients list? y/n: "))
+        perms += (short)enPermissions::ePermClientsList;
+    if (Ask("Do you want to give access to add new client? y/n: "))
+        perms += (short)enPermissions::ePermAddClient;
+    if (Ask("Do you want to give access to delete client? y/n: "))
+        perms += (short)enPermissions::ePermDeleteClient;
+    if (Ask("Do you want to give access to update client? y/n: "))
+        perms += (short)enPermissions::ePermUpdateClient;
+    if (Ask("Do you want to give access to find client? y/n: "))
+        perms += (short)enPermissions::ePermFindClient;
+    if (Ask("Do you want to give access to transactions? y/n: "))
+        perms += (short)enPermissions::ePermTransactions;
+    if (Ask("Do you want to give access to manage users? y/n: "))
+        perms += (short)enPermissions::ePermManageUsers;
+    return perms;
+}
+bool IsFoundUsername(vector<sLoginData>& vLoginData, string username) {
+    vLoginData = GetDataFromLoginFile();
+    for (sLoginData& loginData : vLoginData) {
+        if (loginData.user == username)
+            return true;
+    }
+    return false;
+}
+sLoginData SetLoginDataUser(string msgUser, string msgPW) {
+    sLoginData loginData;
+    pair<string, string>* readUserAndPW = new pair<string, string>;
+    *readUserAndPW = ReadUserAndPW(msgUser, msgPW);
+    loginData.user = readUserAndPW->second;
+    loginData.password = readUserAndPW->first;
+    loginData.permission = (enPermissions)PermissionsToAccess();
+    delete readUserAndPW;
+    return loginData;
+}
+// Convert Login Data
+string ConvertLoginDataToString(sLoginData loginData) {
+    return (loginData.user + "#//#" + loginData.password + "#//#" + to_string(loginData.permission));
+}
+// Convert Login Data
+void AddNewUser(vector<sLoginData>& vLoginData) {
+    sLoginData* loginData = new sLoginData;
+    pair<string, string>* readUserAndPW = new pair<string, string>;
+    *readUserAndPW = ReadUserAndPW("Enter Username: ", "Enter Password: ");
+    while (IsFoundUsername(vLoginData, readUserAndPW->second)) {
+        cout << "Username [" << readUserAndPW->second << "] already exists." << endl;
+        cout << "Please enter another one" << endl;
+        *readUserAndPW = ReadUserAndPW("Enter Username: ", "Enter Password: ");
+    }
+    loginData->user = readUserAndPW->second;
+    loginData->password = readUserAndPW->first;
+    loginData->permission = (enPermissions)PermissionsToAccess();
+    fstream file(LoginFileName, ios::app);
+    if (file.is_open())
+       file << endl << ConvertLoginDataToString(*loginData);
+    file.close();
+    delete loginData, readUserAndPW;
+}
+// Add New User
+// Find LoginData by Username
+sLoginData GetLoginDataByUsername(vector<sLoginData>& vLoginData, string username) {
+    for (sLoginData& loginData : vLoginData) {
+        if (loginData.user == username)
+            return loginData;
+    }
+    return {};
+}
+void PrintLoginDataUser(sLoginData loginData) {
+    cout << endl << endl;
+    cout << left << setw(14) << "Username" << " : " << loginData.user << endl;
+    cout << left << setw(14) << "Password" << " : " << loginData.password << endl;
+    cout << left << setw(14) << "Permissions" << " : " << loginData.permission << endl;
+    cout << endl << endl;
+}
+// Find LoginData by Username
+string ReadUsername(string msg) {
+    return Read::ReadString(msg);
+}
+// Find User
+void FindUser(vector<sLoginData>& vLoginData, sLoginData& loginData, string& username) {
+    username = ReadUsername("Enter username: ");
+    while (!IsFoundUsername(vLoginData, username)) {
+        cout << " There is no User named '" << username << "'." << endl;
+        username = ReadUsername("Please enter another username: ");
+    }
+    loginData = GetLoginDataByUsername(vLoginData, username);
+    PrintLoginDataUser(loginData);
+}
+void FindUser(vector<sLoginData>& vLoginData) {
+    string* username = new string;
+    *username = ReadUsername("Enter username: ");
+    while (!IsFoundUsername(vLoginData, *username)) {
+        cout << " There is no User named '" << *username << "'." << endl;
+        *username = ReadUsername("Please enter another username: ");
+    }
+    PrintLoginDataUser(GetLoginDataByUsername(vLoginData, *username));
+    delete username;
+}
+// Find User
+// Delete User
+
+void SaveLoginFileFromBegining(vector<sLoginData>& vLoginData) {
+    fstream file(LoginFileName, ios::out);
+    if (file.is_open()) {
+        for (sLoginData& data : vLoginData)
+            file << ConvertLoginDataToString(data) << endl;
+    }
+    file.close();
+}
+void DeleteUserByUsername(vector<sLoginData>& vLoginData, sLoginData& loginData) {
+    vector<sLoginData>::iterator it;
+    for (it = vLoginData.begin(); it != vLoginData.end(); it++) {
+        if (it->user == loginData.user) {
+            vLoginData.erase(it);
+            break;
+        }
+    }
+    SaveLoginFileFromBegining(vLoginData);
+}
+void DeleteUser(vector<sLoginData>& vLoginData) {
+    string* username = new string;
+    sLoginData* loginData = new sLoginData;
+    vLoginData = GetDataFromLoginFile();
+    if (vLoginData.size() <= 0)
+        cout << "\t\t\t\t\tThere is no User(s)." << endl;
+    else {
+        FindUser(vLoginData, *loginData, *username);
+        if (*username != "Admin") {
+            if (Ask("Are you sure do you want to delete this user? y/n: ")) {
+                DeleteUserByUsername(vLoginData, *loginData);
+                cout << "\nDeleted Successfully." << endl;
+            }
+        }
+            else cout << "You can't delete 'Admin'." << endl;
+    }
+    delete username, loginData;
+}
+// Delete User
+// Update User
+void UpdateUserByUsername(vector<sLoginData>& vLoginData, sLoginData loginData) {
+    vector<sLoginData>::iterator it;
+    for (it = vLoginData.begin(); it != vLoginData.end(); it++) {
+        if (it->user == loginData.user) {
+            if (it->user == "Admin") {
+                cout<<"You can change only Admin Password." << endl;
+                it->password = Read::ReadString("Enter New Password: ");
+            }
+            else
+                *it = SetLoginDataUser("Enter New Username: ", "Enter New Password: ");
+            break;
+        }
+    }
+    SaveLoginFileFromBegining(vLoginData);
+}
+void UpdateUser(vector<sLoginData>& vLoginData) {
+    string* username = new string;
+    *username = "";
+    sLoginData* loginData = new sLoginData;
+    vLoginData = GetDataFromLoginFile();
+    if (vLoginData.size() <= 0)
+        cout << "\t\t\t\t\tThere is no User(s)." << endl;
+    else {
+        FindUser(vLoginData, *loginData, *username);
+        if (Ask("Are you sure do you want to update this user? y/n: ")) {
+            UpdateUserByUsername(vLoginData, *loginData);
+            cout << "\nUpdated Successfully." << endl;
+        }
+    }
+    delete username, loginData;
+}
+// Update User
+void HandleUsersMenuOptions(vector<sLoginData>& vLoginData, enManageUsersOptions option) {
+    switch (option) {
+        case enManageUsersOptions::eListUsers:
+            ClsSystem();
+            Screen("Users List.");
+            ListUsers(vLoginData);
+            GoBackToUserMenue();
+            break;
+        case enManageUsersOptions::eAddNewUser:
+            ClsSystem();
+            Screen("Add New User Screen.");
+            AddNewUser(vLoginData);
+            GoBackToUserMenue();
+            break;
+        case enManageUsersOptions::eDeleteUser:
+            ClsSystem();
+            Screen("Delete User Screen.");
+            DeleteUser(vLoginData);
+            GoBackToUserMenue();
+            break;
+        case enManageUsersOptions::eUpdateUser:
+            ClsSystem();
+            Screen("Update User Screen.");
+            UpdateUser(vLoginData);
+            GoBackToUserMenue();
+            break;
+        case enManageUsersOptions::eFindUser:
+            ClsSystem();
+            Screen("Find User Screen.");
+            FindUser(vLoginData);
+            GoBackToUserMenue();
+            break;
+        case enManageUsersOptions::eMainMenue:
+            ClsSystem();
+            GoToMainMenu();
+            break;
+    }
+}
+void ManageUsers() {
+    vector<sLoginData>* vLoginData = new vector<sLoginData>;
+    *vLoginData = GetDataFromLoginFile();
+    ClsSystem();
+    ShowMenuUsers();
+    HandleUsersMenuOptions(*vLoginData, (enManageUsersOptions)ChooseNumFromMenuUsersScreen());
+    delete vLoginData;
+}
+
+void GoBackToUserMenue() {
+    while (true) {
+        GoBackToMainMenu();
+        ManageUsers();
+    }
+}
+// Manage Users
+
 void ShowMainMenu() {
     Screen("Main Menu Screen");
     cout << "\t[1] Show Client List." << endl;
@@ -485,41 +796,62 @@ void HandleMainMenuOptions(vector<sClientData>& vClientsData, enMainMenuOptions 
     switch (option) {
     case enMainMenuOptions::eListClients:
         ClsSystem();
-        Screen("Show All Clients Screen");
-        PrintAllClients(vClientsData);
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermClientsList)) {
+            Screen("Show All Clients Screen");
+            PrintAllClients(vClientsData);
+        }
+        else AccessDenied();
         GoBackToMainMenu();
         break;
     case enMainMenuOptions::eAddNewClient:
         ClsSystem();
-        Screen("Add New Client Screen");
-        AddClients();
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermAddClient)) {
+            Screen("Add New Client Screen");
+            AddClients();
+        }
+        else AccessDenied();
         GoBackToMainMenu();
         break;
     case enMainMenuOptions::eDeleteClient:
         ClsSystem();
-        Screen("Delete Client Screen");
-        DeleteClientByAccountNum(vClientsData);
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermDeleteClient)) {
+            Screen("Delete Client Screen");
+            DeleteClientByAccountNum(vClientsData);
+        }
+        else AccessDenied();
         GoBackToMainMenu();
         break;
     case enMainMenuOptions::eUpdateClient:
         ClsSystem();
-        Screen("Update Client Screen");
-        UpdateClientByAccountNum(vClientsData);
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermUpdateClient)) {
+            Screen("Update Client Screen");
+            UpdateClientByAccountNum(vClientsData);
+        }
+        else AccessDenied();
         GoBackToMainMenu();
         break;
     case enMainMenuOptions::eFindClient:
         ClsSystem();
-        Screen("Find Client Screen");
-        FindClient(SearchAccountNum(), vClientsData);
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermFindClient)) {
+            Screen("Find Client Screen");
+            FindClient(SearchAccountNum(), vClientsData);
+        }
+        else AccessDenied();
         GoBackToMainMenu();
         break;
     case enMainMenuOptions::eTransactions:
         ClsSystem();
-        Transactions(vClientsData);
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermTransactions))
+            Transactions(vClientsData);
+        else AccessDenied();
         GoBackToMainMenu();
         break;
     case enMainMenuOptions::eManageUsers:
         ClsSystem();
+        if (CheckAccessPermission(userData.permission, enPermissions::ePermManageUsers))
+            ManageUsers();
+        else AccessDenied();
+        GoBackToMainMenu();
         break;
     case enMainMenuOptions::eLogout:
         Logout();
@@ -547,7 +879,7 @@ sLoginData ConvertLineToLoginData(string line) {
     if (splitLine.size() >= 3) {
         sloginData.user = splitLine[0];
         sloginData.password = splitLine[1];
-        sloginData.permission = splitLine[2];
+        sloginData.permission = static_cast<enPermissions>(stoi(splitLine[2]));
     }
     return sloginData;
 }
@@ -568,29 +900,36 @@ vector<sLoginData> GetDataFromLoginFile() {
     return vLogin;
 }
 
-pair<string, string> ReadUserAndPW() {
-    return { Read::ReadString("Enter password: "), 
-             Read::ReadString("Enter username: ") };
-}
-
 bool IsUserAndPwValid(string username, string password) {
     vector<sLoginData>* vLogin = new vector<sLoginData>;
     *vLogin = GetDataFromLoginFile();
     for (sLoginData& login : *vLogin) {
-        if (username == login.user && password == login.password)
+        if (username == login.user && password == login.password) {
+            userData = login;
             return true;
+        }
     }
     delete vLogin;
     return false;
 }
 
+bool CheckAccessPermission(enPermissions UserPerm, enPermissions Perm) {
+    return (UserPerm == enPermissions::ePermAll) || ((Perm & UserPerm) == Perm);
+}
+
+void AccessDenied() {
+    cout << string(72, '=') << endl;
+    cout << "\t\t" << "Access Denied. Please Contact Your Admin." << endl;
+    cout << string(72, '=') << endl;
+}
+
 void LoginScreen() {
     Screen("Login Screen");
     pair<string, string>* userAndPw = new pair<string, string>;
-    *userAndPw = ReadUserAndPW();
+    *userAndPw = ReadUserAndPW("Enter Username: ", "Enter Password: ");
     while (!IsUserAndPwValid(userAndPw->second, userAndPw->first)) {
         cout << "Invalid Username/Password." << endl;
-        *userAndPw = ReadUserAndPW();
+        *userAndPw = ReadUserAndPW("Enter Username: ", "Enter Password: ");
     }
     delete userAndPw;
     GoToMainMenu();
@@ -600,6 +939,7 @@ void LoginScreen() {
 void Logout() {
     ClsSystem();
     LoginScreen();
+    userData = sLoginData();
 }
 // logout
 int main() {
